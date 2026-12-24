@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 const main = fs.readFileSync(new URL('../src/main/index.js', import.meta.url), 'utf8');
+const updatePolicy = fs.readFileSync(new URL('../src/main/update-policy.js', import.meta.url), 'utf8');
 const monitor = fs.readFileSync(new URL('../src/main/performance-monitor.js', import.meta.url), 'utf8');
 const profileWindows = fs.readFileSync(new URL('../src/main/profile-window-manager.js', import.meta.url), 'utf8');
 const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 test('performance work is delayed and hidden profile windows can be released', () => {
-  assert.match(main, /UPDATE_STARTUP_DELAY_MS = 15_000/);
+  assert.match(updatePolicy, /UPDATE_STARTUP_DELAY_MS = 15_000/);
   assert.match(profileWindows, /memorySaverMinutes/);
   assert.match(profileWindows, /destroy\(\)/);
   assert.match(monitor, /app\.getAppMetrics/);

@@ -5,8 +5,13 @@ import { writeJsonFile } from './atomic-json-store.js';
 export const DEFAULT_SETTINGS = Object.freeze({
   language: 'system',
   onboardingComplete: false,
+  githubFetchEnabled: true,
   autoCheckUpdates: true,
+  updateCheckIntervalHours: 24,
   lastUpdateCheckAt: '',
+  lastUpdateCheckAttemptAt: '',
+  lastUpdateCheckCategory: '',
+  updateCheckFailures: 0,
   theme: 'system',
   minimizeToTray: true,
   launchAtStartup: false,
@@ -47,6 +52,8 @@ const ALLOWED_COMPACT_SIDES = new Set(['left', 'right']);
 const ALLOWED_MOTION_MODES = new Set(['system', 'full', 'reduced', 'off']);
 const ALLOWED_STARTUP_MODES = new Set(['last', 'personal', 'compact', 'tray']);
 const ALLOWED_MEMORY_SAVER_MINUTES = new Set([0, 10, 30]);
+export const ALLOWED_UPDATE_CHECK_INTERVAL_HOURS = new Set([6, 24, 72]);
+export const ALLOWED_UPDATE_CHECK_CATEGORIES = new Set(['', 'rate-limited', 'server-error', 'network', 'timeout', 'invalid-release']);
 
 function clampZoom(value) {
   const number = Number(value);
@@ -82,8 +89,15 @@ export function sanitizeSettings(input = {}) {
   return {
     language: ALLOWED_LANGUAGES.has(input.language) ? input.language : DEFAULT_SETTINGS.language,
     onboardingComplete: input.onboardingComplete === true,
+    githubFetchEnabled: input.githubFetchEnabled !== false,
     autoCheckUpdates: input.autoCheckUpdates !== false,
+    updateCheckIntervalHours: ALLOWED_UPDATE_CHECK_INTERVAL_HOURS.has(Number(input.updateCheckIntervalHours))
+      ? Number(input.updateCheckIntervalHours)
+      : DEFAULT_SETTINGS.updateCheckIntervalHours,
     lastUpdateCheckAt: sanitizeTimestamp(input.lastUpdateCheckAt),
+    lastUpdateCheckAttemptAt: sanitizeTimestamp(input.lastUpdateCheckAttemptAt),
+    lastUpdateCheckCategory: ALLOWED_UPDATE_CHECK_CATEGORIES.has(input.lastUpdateCheckCategory) ? input.lastUpdateCheckCategory : '',
+    updateCheckFailures: Math.min(5, Math.max(0, Math.round(Number(input.updateCheckFailures)) || 0)),
     theme: ALLOWED_THEMES.has(input.theme) ? input.theme : DEFAULT_SETTINGS.theme,
     minimizeToTray: input.minimizeToTray !== false,
     launchAtStartup: input.launchAtStartup === true,

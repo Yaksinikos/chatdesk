@@ -42,7 +42,8 @@ import { expandPromptTemplate, PromptStore } from './prompt-store.js';
 import { getSecureWebPreferences, secureWebContents, setExternalLinksEnabled } from './security.js';
 import { DEFAULT_SETTINGS, sanitizeSettings, SettingsStore } from './settings-store.js';
 import { isLongResponseRequest, isObservedConnectionRequest, isRecoverableConnectionError, shouldDisableBackgroundThrottling } from './stream-stability.js';
-import { checkForUpdates } from './update-checker.js';
+import { UpdateCheckError, checkForUpdates } from './update-checker.js';
+import { nextUpdateCheckDelay, recordUpdateCheckResult, shouldFetchGitHub, updateFailureLogKey } from './update-policy.js';
 import { getAppViewBounds, shouldShowAppView } from './view-layout.js';
 import { WindowStateStore } from './window-state.js';
 import { WorkspaceStore } from './workspace-store.js';
@@ -51,8 +52,6 @@ const APP_URL = 'https://chatgpt.com/';
 const APP_ID = 'io.github.milmit.chatdesk';
 const REVEAL_TIMEOUT_MS = 3500;
 const FAILURE_TIMEOUT_MS = 10000;
-const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const UPDATE_STARTUP_DELAY_MS = 15_000;
 const UNRESPONSIVE_GRACE_MS = 30_000;
 const STREAM_POWER_RELEASE_MS = 4_000;
 const APP_START_AT = Date.now();
@@ -120,6 +119,7 @@ let failureTimer = null;
 let lastFailure = null;
 let lastActiveDownloadCount = -1;
 let automaticUpdateTimer = null;
+let lastUpdateCheckWarning = '';
 let profileWindowManager = null;
 let compactMode = false;
 let normalWindowBounds = null;
@@ -1273,31 +1273,53 @@ function updateSettings(patch) {
 }
 
 async function performUpdateCheck({ automatic = false } = {}) {
-  const result = await checkForUpdates(app.getVersion());
-  if (!SAFE_MODE) {
-    settings = settingsStore.replace({ ...settings, lastUpdateCheckAt: new Date().toISOString() });
-    sendToShell('settings:changed', publicSettings());
+  if (!shouldFetchGitHub({ settings, safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST, manual: !automatic })) {
+    return { status: 'disabled', message: 'GitHub release checks are disabled in Settings.' };
   }
-  if (automatic && result.status === 'available') {
-    activityWindow?.showToast(tr()('updateAvailable', { version: result.latestVersion }), {
-      type: 'info', duration: 9000, actionLabel: tr()('checkUpdates'), action: 'update',
-    });
+  try {
+    const result = await checkForUpdates(app.getVersion());
+    if (!SAFE_MODE) {
+      settings = settingsStore.replace({ ...settings, ...recordUpdateCheckResult({ ok: true }) });
+      sendToShell('settings:changed', publicSettings());
+    }
+    lastUpdateCheckWarning = '';
+    if (automatic && result.status === 'available') {
+      activityWindow?.showToast(tr()('updateAvailable', { version: result.latestVersion }), {
+        type: 'info', duration: 9000, actionLabel: tr()('checkUpdates'), action: 'update',
+      });
+    }
+    return result;
+  } catch (error) {
+    const category = error instanceof UpdateCheckError ? error.category : 'network';
+    if (!SAFE_MODE) {
+      settings = settingsStore.replace({
+        ...settings,
+        ...recordUpdateCheckResult({ ok: false, category, failures: settings.updateCheckFailures }),
+      });
+      sendToShell('settings:changed', publicSettings());
+    }
+    const logKey = updateFailureLogKey({ category, failures: settings.updateCheckFailures });
+    if (logKey !== lastUpdateCheckWarning) {
+      lastUpdateCheckWarning = logKey;
+      console.warn(`[ChatDesk] Automatic update check failed: ${error.message}. Automatic GitHub checks are backed off; you can disable them in Settings.`);
+    }
+    throw error;
+  } finally {
+    scheduleAutomaticUpdateCheck();
   }
-  return result;
 }
 
 function scheduleAutomaticUpdateCheck() {
   clearTimeout(automaticUpdateTimer);
   automaticUpdateTimer = null;
-  if (SAFE_MODE || UI_SMOKE_TEST || settings.autoCheckUpdates === false) return;
-  const last = Date.parse(settings.lastUpdateCheckAt || '');
-  const elapsed = Number.isFinite(last) ? Date.now() - last : UPDATE_CHECK_INTERVAL_MS;
-  const delay = elapsed >= UPDATE_CHECK_INTERVAL_MS ? UPDATE_STARTUP_DELAY_MS : Math.max(60_000, UPDATE_CHECK_INTERVAL_MS - elapsed);
-  automaticUpdateTimer = setTimeout(async () => {
-    try { await performUpdateCheck({ automatic: true }); }
-    catch (error) { console.warn('[ChatDesk] Automatic update check failed:', error.message); }
-    scheduleAutomaticUpdateCheck();
-  }, delay);
+  if (!shouldFetchGitHub({ settings, safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST })) return;
+  const delay = nextUpdateCheckDelay({
+    lastAttemptAt: settings.lastUpdateCheckAttemptAt || settings.lastUpdateCheckAt,
+    intervalHours: settings.updateCheckIntervalHours,
+    failures: settings.updateCheckFailures,
+    category: settings.lastUpdateCheckCategory,
+  });
+  automaticUpdateTimer = setTimeout(() => { void performUpdateCheck({ automatic: true }).catch(() => {}); }, delay);
 }
 
 

@@ -78,7 +78,9 @@
           </section>
 
           <section class="group"><h2 data-i18n="settings.update">Updates</h2>
+            <label class="row"><span><b data-i18n="settings.githubFetch">Allow GitHub release checks</b><small data-i18n="settings.githubFetchHelp">Off = no GitHub API requests, including manual checks.</small></span><input type="checkbox" id="githubFetchEnabled"></label>
             <label class="row"><span><b data-i18n="settings.autoUpdate">Check automatically once a day</b><small data-i18n="settings.autoUpdateHelp">Only checks GitHub Releases and never installs without asking.</small></span><input type="checkbox" id="autoCheckUpdates"></label>
+            <label class="row"><span><b data-i18n="settings.updateInterval">Limit automatic checks</b><small data-i18n="settings.updateIntervalHelp">Failed or rate-limited checks back off automatically; no repeated retries.</small></span><select id="updateCheckIntervalHours"><option value="6">6 hours</option><option value="24">24 hours</option><option value="72">72 hours</option></select></label>
           </section>
 
           <section class="group"><h2>Power tools and privacy</h2>

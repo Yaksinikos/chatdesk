@@ -30,7 +30,7 @@ const SETTING_CHECKBOXES = Object.freeze([
   ['autoHideMenuBar', 'autoHideMenuBar'], ['activityPopups', 'activityPopups'],
   ['connectionActivity', 'connectionActivity'], ['autoHideCompletedDownloads', 'autoHideCompletedDownloads'],
   ['hardwareAcceleration', 'hardwareAcceleration'], ['spellcheck', 'spellcheck'], ['notifications', 'notifications'],
-  ['externalLinks', 'externalLinks'], ['autoCheckUpdates', 'autoCheckUpdates'], ['clipboardHistoryEnabled', 'clipboardHistoryEnabled'],
+  ['externalLinks', 'externalLinks'], ['githubFetchEnabled', 'githubFetchEnabled'], ['autoCheckUpdates', 'autoCheckUpdates'], ['clipboardHistoryEnabled', 'clipboardHistoryEnabled'],
   ['keyringEnabled', 'keyringEnabled'],
   ['nativeContextMenu', 'nativeContextMenu'], ['focusAlwaysOnTop', 'focusAlwaysOnTop'],
   ['keepLongResponsesActive', 'keepLongResponsesActive'], ['streamRecoveryAlerts', 'streamRecoveryAlerts'],
@@ -125,6 +125,11 @@ function applySettings(next) {
   $('languageSelect').value = next.language;
   $('themeSelect').value = next.theme;
   for (const [id, key] of SETTING_CHECKBOXES) $(id).checked = next[key] === true;
+  const githubFetchEnabled = next.githubFetchEnabled !== false;
+  $('updateCheckIntervalHours').value = String(next.updateCheckIntervalHours ?? 24);
+  $('autoCheckUpdates').disabled = !githubFetchEnabled;
+  $('updateCheckIntervalHours').disabled = !githubFetchEnabled;
+  $('checkUpdateButton').disabled = !githubFetchEnabled;
   $('clipboardHistoryLimit').value = next.clipboardHistoryLimit ?? 20;
   $('compactWidth').value = next.compactWidth ?? 460;
   $('compactSide').value = next.compactSide ?? 'right';
@@ -323,7 +328,9 @@ async function checkUpdates() {
       ? (currentLanguage === 'fa' ? `نسخه ${result.latestVersion} آماده است.` : `Version ${result.latestVersion} is available.`)
       : result.status === 'current'
         ? (currentLanguage === 'fa' ? 'آخرین نسخه نصب است.' : 'You are using the latest release.')
-        : result.message;
+        : result.status === 'disabled'
+          ? t(currentLanguage, 'about.updateDisabled')
+          : result.message;
     $('updateResult').append(summary);
     if (result.changelog) { const change = document.createElement('pre'); change.textContent = result.changelog; $('updateResult').append(change); }
     const assets = document.createElement('div'); assets.className = 'asset-list';
@@ -341,7 +348,7 @@ async function checkUpdates() {
       $('updateResult').append(release);
     }
   }
-  $('checkUpdateButton').disabled = false;
+  $('checkUpdateButton').disabled = settings?.githubFetchEnabled === false;
   $('checkUpdateButton').textContent = t(currentLanguage, 'about.check');
 }
 
@@ -511,6 +518,7 @@ $('motionMode').onchange = (event) => updateSetting('motionMode', event.target.v
 $('startupMode').onchange = (event) => updateSetting('startupMode', event.target.value);
 $('memorySaverMinutes').onchange = (event) => updateSetting('memorySaverMinutes', Number(event.target.value));
 for (const [id, key] of SETTING_CHECKBOXES) $(id).onchange = (event) => updateSetting(key, event.target.checked);
+$('updateCheckIntervalHours').onchange = (event) => updateSetting('updateCheckIntervalHours', Number(event.target.value));
 $('zoomFactor').oninput = (event) => { $('zoomValue').textContent = `${Math.round(event.target.value * 100)}%`; };
 $('zoomFactor').onchange = (event) => updateSetting('zoomFactor', Number(event.target.value));
 $('mainShortcut').onchange = (event) => updateSetting('mainShortcut', event.target.value);
