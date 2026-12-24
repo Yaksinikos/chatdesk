@@ -23,9 +23,21 @@ export class AtomicJsonStore {
     this.sanitizer = sanitizer;
     this.read = typeof io.read === 'function' ? io.read : readJsonFile;
     this.write = typeof io.write === 'function' ? io.write : writeJsonFile;
-    this.value = this.sanitizer(this.read(filePath, this.fallback));
+    this.value = structuredClone(this.fallback);
     this.writeQueue = Promise.resolve();
     this.lastWriteError = null;
+  }
+
+  static createSync(filePath, fallback, sanitizer, io) {
+    const store = new AtomicJsonStore(filePath, fallback, sanitizer, io);
+    store.value = store.sanitizer(store.read(store.filePath, store.fallback));
+    return store;
+  }
+
+  static async create(filePath, fallback, sanitizer, io) {
+    const store = new AtomicJsonStore(filePath, fallback, sanitizer, io);
+    store.value = store.sanitizer(await store.read(store.filePath, store.fallback));
+    return store;
   }
 
   get() {

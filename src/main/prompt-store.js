@@ -51,7 +51,7 @@ export function expandPromptTemplate(template, variables = {}) {
 
 export class PromptStore {
   constructor(filePath) {
-    this.store = new AtomicJsonStore(filePath, { prompts: DEFAULT_PROMPTS }, sanitizeState);
+    this.store = AtomicJsonStore.createSync(filePath, { prompts: DEFAULT_PROMPTS }, sanitizeState);
   }
 
   list() {

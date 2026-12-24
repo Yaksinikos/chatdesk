@@ -7,7 +7,7 @@ import { CaptureStore, looksSensitiveCapture } from '../src/main/capture-store.j
 
 test('capture history is bounded, deduplicated, and local', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatdesk-captures-'));
-  const store = new CaptureStore(path.join(dir, 'captures.json'), { maxItems: 2 });
+  const store = await CaptureStore.create(path.join(dir, 'captures.json'), { maxItems: 2 });
   store.add('first'); store.add('second'); store.add('first'); store.add('third');
   assert.deepEqual(store.list().map((item) => item.text), ['third', 'first']);
   await store.flush();
@@ -26,10 +26,10 @@ test('capture history supports protected at-rest storage with migration', async 
   fs.writeFileSync(filePath, JSON.stringify({ items: [{ id: 'legacy', text: 'legacy capture', source: 'manual', profileId: 'personal', createdAt: new Date().toISOString() }] }));
   const codec = {
     name: 'test-keyring',
-    encrypt: (text) => Buffer.from(text.split('').reverse().join('')),
-    decrypt: (buffer) => Buffer.from(buffer).toString().split('').reverse().join(''),
+    encrypt: async (text) => Buffer.from(text.split('').reverse().join('')),
+    decrypt: async (buffer) => Buffer.from(buffer).toString().split('').reverse().join(''),
   };
-  const store = new CaptureStore(filePath, { codec });
+  const store = await CaptureStore.create(filePath, { codec });
   assert.equal(store.protection, 'test-keyring');
   assert.equal(store.list()[0].text, 'legacy capture');
   await store.flush();
@@ -37,6 +37,6 @@ test('capture history supports protected at-rest storage with migration', async 
   assert.equal(envelope.format, 'chatdesk-safe-storage-v1');
   assert.equal(envelope.backend, 'test-keyring');
   assert.doesNotMatch(fs.readFileSync(filePath, 'utf8'), /legacy capture/);
-  const reopened = new CaptureStore(filePath, { codec });
+  const reopened = await CaptureStore.create(filePath, { codec });
   assert.equal(reopened.list()[0].text, 'legacy capture');
 });

@@ -12,7 +12,6 @@ import {
   net,
   powerSaveBlocker,
   screen,
-  safeStorage,
   shell,
   session,
   Tray,
@@ -22,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActivityWindow } from './activity-window.js';
+import { configurePasswordStore, createCaptureProtectionCodec, shouldUseKeyring } from './capture-protection.js';
 import { CaptureStore } from './capture-store.js';
 import { installNativeContextMenu } from './context-menu.js';
 import { collectSharedFiles, findDeepLink, parseDeepLink } from './deep-link.js';
@@ -102,6 +102,7 @@ let settings = SAFE_MODE
   ? { ...DEFAULT_SETTINGS, minimizeToTray: false, launchAtStartup: false, animations: false, motionMode: 'off', hardwareAcceleration: false }
   : settingsStore.get();
 if (!settings.hardwareAcceleration || SAFE_MODE) app.disableHardwareAcceleration();
+configurePasswordStore(shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST }));
 
 let mainWindow = null;
 let appView = null;
@@ -174,23 +175,6 @@ function maybeStoreCapture(text, source = 'manual', profileId = activeProfile()?
   if (!settings.clipboardHistoryEnabled || SAFE_MODE || !captureStore) return { saved: false, reason: 'disabled' };
   return captureStore.add(text, { source, profileId });
 }
-
-function createCaptureProtectionCodec() {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return null;
-    const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : 'os-keychain';
-    if (backend === 'basic_text' || backend === 'unknown') return null;
-    return {
-      name: backend,
-      encrypt: (plainText) => safeStorage.encryptString(plainText),
-      decrypt: (encrypted) => safeStorage.decryptString(encrypted),
-    };
-  } catch (error) {
-    console.warn('[ChatDesk] Capture history encryption unavailable:', error.message);
-    return null;
-  }
-}
-
 
 function commandIdForPayload(payload = {}) {
   if (payload.id === 'profile' && payload.profileId) return `profile:${payload.profileId}`;
@@ -1272,7 +1256,8 @@ function updateSettings(patch) {
   }
   settings = SAFE_MODE ? settings : settingsStore.replace(candidate);
   captureStore.maxItems = settings.clipboardHistoryLimit;
-  const restartRequired = previous.hardwareAcceleration !== settings.hardwareAcceleration;
+  const restartRequired = previous.hardwareAcceleration !== settings.hardwareAcceleration
+    || previous.keyringEnabled !== settings.keyringEnabled;
   applyTheme();
   applyWindowSettings();
   applyWebSettings();
@@ -1685,7 +1670,7 @@ if (!hasSingleInstanceLock) app.quit();
 else {
   app.on('second-instance', (_event, argv) => { focusMainWindow(); handleCommandLine(argv); });
   app.on('open-url', (event, url) => { event.preventDefault(); void handleDeepLink(url); });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     console.info(`[ChatDesk] Starting ${app.getVersion()}${SAFE_MODE ? ' in safe mode' : ''}`);
     nativeTheme.themeSource = settings.theme;
     if (settings.startupMode === 'personal' && profileStore.get('personal')) profileStore.setActive('personal');
@@ -1708,9 +1693,11 @@ else {
       onWebContentsDestroyed: clearLongResponseRequestsForWebContents,
     });
     protocolRegistered = registerDeepLinkProtocol();
-    captureStore = new CaptureStore(path.join(userDataPath, 'captures.json'), {
+    captureStore = await CaptureStore.create(path.join(userDataPath, 'captures.json'), {
       maxItems: settings.clipboardHistoryLimit,
-      codec: createCaptureProtectionCodec(),
+      codec: await createCaptureProtectionCodec({
+        useKeyring: shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST }),
+      }),
     });
     registerIpc();
     createMainWindow();

@@ -54,7 +54,7 @@ function sanitizeState(value) {
 
 export class WorkspaceStore {
   constructor(filePath) {
-    this.store = new AtomicJsonStore(filePath, { workspaces: DEFAULT_WORKSPACES }, sanitizeState);
+    this.store = AtomicJsonStore.createSync(filePath, { workspaces: DEFAULT_WORKSPACES }, sanitizeState);
   }
   list() { return this.store.get().workspaces; }
   get(id) { return this.list().find((item) => item.id === id) || null; }

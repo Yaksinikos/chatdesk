@@ -13,11 +13,11 @@ function isProtectedEnvelope(value) {
 
 function protectedIo(codec) {
   return {
-    read(filePath, fallback) {
+    async read(filePath, fallback) {
       try {
-        const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const raw = JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
         if (!isProtectedEnvelope(raw)) return raw;
-        const plaintext = codec.decrypt(Buffer.from(raw.data, 'base64'));
+        const plaintext = await codec.decrypt(Buffer.from(raw.data, 'base64'));
         return JSON.parse(plaintext);
       } catch {
         return structuredClone(fallback);
@@ -26,7 +26,7 @@ function protectedIo(codec) {
     async write(filePath, value) {
       await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
       const temporaryPath = `${filePath}.tmp`;
-      const encrypted = codec.encrypt(JSON.stringify(value));
+      const encrypted = await codec.encrypt(JSON.stringify(value));
       const envelope = { format: PROTECTED_FORMAT, backend: codec.name, data: Buffer.from(encrypted).toString('base64') };
       await fs.promises.writeFile(temporaryPath, `${JSON.stringify(envelope)}\n`, { mode: 0o600 });
       await fs.promises.rename(temporaryPath, filePath);
@@ -74,11 +74,31 @@ function sanitizeState(value) {
 }
 
 export class CaptureStore {
-  constructor(filePath, { maxItems = 20, codec = null } = {}) {
+  constructor(filePath, { maxItems = 20, protection = 'file-permissions-only', store, encryptedWithoutKeyring = false } = {}) {
     this.maxItems = Math.min(50, Math.max(1, Number(maxItems) || 20));
-    this.protection = codec?.name || 'file-permissions-only';
-    this.store = new AtomicJsonStore(filePath, DEFAULT_STATE, sanitizeState, codec ? protectedIo(codec) : undefined);
-    if (codec && fs.existsSync(filePath) && !fileUsesProtectedEnvelope(filePath)) this.store.replace(this.store.get());
+    this.protection = protection;
+    this.store = store;
+    this.encryptedWithoutKeyring = encryptedWithoutKeyring;
+    if (encryptedWithoutKeyring) console.warn(`[ChatDesk] ${path.basename(filePath)} is encrypted but keyring access is disabled; leaving it untouched.`);
+  }
+
+  static async create(filePath, { maxItems = 20, codec = null } = {}) {
+    const encryptedWithoutKeyring = !codec && fileUsesProtectedEnvelope(filePath);
+    const store = await AtomicJsonStore.create(filePath, DEFAULT_STATE, sanitizeState, codec ? protectedIo(codec) : undefined);
+    const captureStore = new CaptureStore(filePath, {
+      maxItems,
+      protection: codec?.name || 'file-permissions-only',
+      store,
+      encryptedWithoutKeyring,
+    });
+    if (codec && fs.existsSync(filePath) && !fileUsesProtectedEnvelope(filePath)) captureStore.store.replace(captureStore.store.get());
+    return captureStore;
+  }
+
+  #writable() {
+    if (!this.encryptedWithoutKeyring) return true;
+    console.warn('[ChatDesk] Capture history is encrypted; enable the Linux keyring and restart to access it.');
+    return false;
   }
 
   list() {
@@ -86,6 +106,7 @@ export class CaptureStore {
   }
 
   add(text, { source = 'manual', profileId = '' } = {}) {
+    if (!this.#writable()) return { saved: false, reason: 'keyring-disabled' };
     const normalized = sanitizeCaptureText(text);
     if (!normalized) return { saved: false, reason: 'empty' };
     if (looksSensitiveCapture(normalized)) return { saved: false, reason: 'sensitive' };
@@ -104,6 +125,7 @@ export class CaptureStore {
   }
 
   remove(id) {
+    if (!this.#writable()) return this.list();
     const state = this.store.get();
     const before = state.items.length;
     state.items = state.items.filter((item) => item.id !== id);
@@ -112,6 +134,7 @@ export class CaptureStore {
   }
 
   clear() {
+    if (!this.#writable()) return this.list();
     this.store.replace(DEFAULT_STATE);
     return [];
   }

@@ -25,6 +25,16 @@ let commandVisibleItems = [];
 
 const panels = ['settingsContent', 'downloadsContent', 'diagnosticsContent', 'aboutContent', 'workspacesContent', 'promptsContent', 'capturesContent', 'logsContent', 'healthContent', 'shareContent', 'reportContent', 'crashContent', 'commandContent', 'onboardingContent'];
 const screens = ['splash', 'loading', 'switching', 'offline', 'panel'];
+const SETTING_CHECKBOXES = Object.freeze([
+  ['launchAtStartup', 'launchAtStartup'], ['minimizeToTray', 'minimizeToTray'], ['alwaysOnTop', 'alwaysOnTop'],
+  ['autoHideMenuBar', 'autoHideMenuBar'], ['activityPopups', 'activityPopups'],
+  ['connectionActivity', 'connectionActivity'], ['autoHideCompletedDownloads', 'autoHideCompletedDownloads'],
+  ['hardwareAcceleration', 'hardwareAcceleration'], ['spellcheck', 'spellcheck'], ['notifications', 'notifications'],
+  ['externalLinks', 'externalLinks'], ['autoCheckUpdates', 'autoCheckUpdates'], ['clipboardHistoryEnabled', 'clipboardHistoryEnabled'],
+  ['keyringEnabled', 'keyringEnabled'],
+  ['nativeContextMenu', 'nativeContextMenu'], ['focusAlwaysOnTop', 'focusAlwaysOnTop'],
+  ['keepLongResponsesActive', 'keepLongResponsesActive'], ['streamRecoveryAlerts', 'streamRecoveryAlerts'],
+]);
 
 function translateDocument(language) {
   currentLanguage = normalizeLanguage(language);
@@ -114,16 +124,7 @@ function applySettings(next) {
   translateDocument(next.resolvedLanguage || next.language);
   $('languageSelect').value = next.language;
   $('themeSelect').value = next.theme;
-  for (const [id, key] of [
-    ['launchAtStartup', 'launchAtStartup'], ['minimizeToTray', 'minimizeToTray'], ['alwaysOnTop', 'alwaysOnTop'],
-    ['autoHideMenuBar', 'autoHideMenuBar'], ['activityPopups', 'activityPopups'],
-    ['connectionActivity', 'connectionActivity'], ['autoHideCompletedDownloads', 'autoHideCompletedDownloads'],
-    ['hardwareAcceleration', 'hardwareAcceleration'], ['spellcheck', 'spellcheck'], ['notifications', 'notifications'],
-    ['externalLinks', 'externalLinks'], ['autoCheckUpdates', 'autoCheckUpdates'], ['clipboardHistoryEnabled', 'clipboardHistoryEnabled'],
-    ['nativeContextMenu', 'nativeContextMenu'], ['focusAlwaysOnTop', 'focusAlwaysOnTop'],
-    ['keepLongResponsesActive', 'keepLongResponsesActive'], ['streamRecoveryAlerts', 'streamRecoveryAlerts'],
-  ]) $(id).checked = next[key] === true;
-  $('clipboardHistoryEnabled').checked = next.clipboardHistoryEnabled === true;
+  for (const [id, key] of SETTING_CHECKBOXES) $(id).checked = next[key] === true;
   $('clipboardHistoryLimit').value = next.clipboardHistoryLimit ?? 20;
   $('compactWidth').value = next.compactWidth ?? 460;
   $('compactSide').value = next.compactSide ?? 'right';
@@ -509,15 +510,7 @@ $('themeSelect').onchange = (event) => updateSetting('theme', event.target.value
 $('motionMode').onchange = (event) => updateSetting('motionMode', event.target.value);
 $('startupMode').onchange = (event) => updateSetting('startupMode', event.target.value);
 $('memorySaverMinutes').onchange = (event) => updateSetting('memorySaverMinutes', Number(event.target.value));
-for (const [id, key] of [
-  ['launchAtStartup', 'launchAtStartup'], ['minimizeToTray', 'minimizeToTray'], ['alwaysOnTop', 'alwaysOnTop'],
-  ['autoHideMenuBar', 'autoHideMenuBar'], ['activityPopups', 'activityPopups'],
-  ['connectionActivity', 'connectionActivity'], ['autoHideCompletedDownloads', 'autoHideCompletedDownloads'],
-  ['hardwareAcceleration', 'hardwareAcceleration'], ['spellcheck', 'spellcheck'], ['notifications', 'notifications'],
-  ['externalLinks', 'externalLinks'], ['autoCheckUpdates', 'autoCheckUpdates'], ['clipboardHistoryEnabled', 'clipboardHistoryEnabled'],
-  ['nativeContextMenu', 'nativeContextMenu'], ['focusAlwaysOnTop', 'focusAlwaysOnTop'],
-  ['keepLongResponsesActive', 'keepLongResponsesActive'], ['streamRecoveryAlerts', 'streamRecoveryAlerts'],
-]) $(id).onchange = (event) => updateSetting(key, event.target.checked);
+for (const [id, key] of SETTING_CHECKBOXES) $(id).onchange = (event) => updateSetting(key, event.target.checked);
 $('zoomFactor').oninput = (event) => { $('zoomValue').textContent = `${Math.round(event.target.value * 100)}%`; };
 $('zoomFactor').onchange = (event) => updateSetting('zoomFactor', Number(event.target.value));
 $('mainShortcut').onchange = (event) => updateSetting('mainShortcut', event.target.value);
