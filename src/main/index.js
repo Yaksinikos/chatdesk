@@ -30,7 +30,7 @@ import { setLinuxAutostart } from './autostart.js';
 import { formatDiagnostics, desktopEnvironment, displayProtocol } from './diagnostics.js';
 import { DownloadManager } from './download-manager.js';
 import { FindController } from './find-controller.js';
-import { FileLogger, sanitizeUrlForLog } from './logger.js';
+import { FileLogger, formatShellConsoleError, sanitizeUrlForLog } from './logger.js';
 import { runHealthChecks } from './health-check.js';
 import { formatIssueReport } from './issue-report.js';
 import { classifyUrl } from './navigation-policy.js';
@@ -1060,7 +1060,10 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => console.error(`[ChatDesk] Shell preload failed: ${preloadPath}`, error));
-  mainWindow.webContents.on('console-message', (_event, details) => { if (details.level === 'error') console.error(`[ChatDesk] Shell renderer: ${details.message}`); });
+  mainWindow.webContents.on('console-message', (event) => {
+    const line = formatShellConsoleError(event);
+    if (line) console.error(line);
+  });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   if (settings.nativeContextMenu !== false) installNativeContextMenu(mainWindow.webContents, contextMenuOptions(() => mainWindow));

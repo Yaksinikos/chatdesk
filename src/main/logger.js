@@ -19,6 +19,11 @@ export function sanitizeUrlForLog(value) {
   }
 }
 
+export function formatShellConsoleError(event) {
+  if (event?.level !== 'error' || typeof event.message !== 'string') return null;
+  return `[ChatDesk] Shell renderer: ${event.message}`;
+}
+
 export class FileLogger {
   constructor(filePath) {
     this.filePath = filePath;
