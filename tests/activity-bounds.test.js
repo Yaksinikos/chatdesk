@@ -25,3 +25,21 @@ test('activity overlay follows height changes and keeps a fixed margin', () => {
   assert.equal(bounds.x, 800 - ACTIVITY_WIDTH - ACTIVITY_MARGIN);
   assert.equal(bounds.y, 600 - 250 - ACTIVITY_MARGIN);
 });
+
+test('activity overlay accepts the getContentSize tuple directly', () => {
+  const [parentWidth, parentHeight] = [1280, 820];
+  assert.deepEqual(computeActivityBounds({ parentWidth, parentHeight, width: ACTIVITY_WIDTH, height: 140 }), {
+    x: 1280 - ACTIVITY_WIDTH - ACTIVITY_MARGIN,
+    y: 820 - 140 - ACTIVITY_MARGIN,
+    width: ACTIVITY_WIDTH,
+    height: 140,
+  });
+});
+
+test('activity overlay guards non-finite parent dimensions', () => {
+  const bounds = computeActivityBounds({ parentWidth: undefined, parentHeight: NaN, height: 140 });
+  assert.equal(bounds.x, ACTIVITY_MARGIN);
+  assert.equal(bounds.y, ACTIVITY_MARGIN);
+  assert.equal(bounds.width, ACTIVITY_WIDTH);
+  assert.equal(bounds.height, 140);
+});

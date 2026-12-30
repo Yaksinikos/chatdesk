@@ -19,6 +19,7 @@ export class ActivityWindow {
     this.getLanguage = getLanguage;
     this.getProfile = getProfile;
     this.view = null;
+    this.height = 120;
     this.downloads = new Map();
     this.connection = null;
     this.toast = null;
@@ -124,10 +125,7 @@ export class ActivityWindow {
       hasConnection: Boolean(payload.connection),
       hasToast: Boolean(payload.toast),
     });
-    const bounds = view.getBounds();
-    if (bounds.height !== height || bounds.width !== ACTIVITY_WIDTH) {
-      view.setBounds({ ...bounds, width: ACTIVITY_WIDTH, height });
-    }
+    this.height = height;
     this.reposition();
     if (this.loaded) view.webContents.send('activity:state', payload);
     view.setVisible(true);
@@ -226,9 +224,13 @@ export class ActivityWindow {
 
   reposition() {
     if (!this.view || this.view.webContents.isDestroyed() || !this.parent || this.parent.isDestroyed()) return;
-    const { width, height } = this.view.getBounds();
-    const { width: parentWidth, height: parentHeight } = this.parent.getContentSize();
-    this.view.setBounds(computeActivityBounds({ parentWidth, parentHeight, width, height }));
+    const [parentWidth, parentHeight] = this.parent.getContentSize();
+    this.view.setBounds(computeActivityBounds({
+      parentWidth,
+      parentHeight,
+      width: ACTIVITY_WIDTH,
+      height: this.height,
+    }));
   }
 
   hide() {
