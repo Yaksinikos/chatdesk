@@ -102,7 +102,8 @@ let settings = SAFE_MODE
   ? { ...DEFAULT_SETTINGS, minimizeToTray: false, launchAtStartup: false, animations: false, motionMode: 'off', hardwareAcceleration: false }
   : settingsStore.get();
 if (!settings.hardwareAcceleration || SAFE_MODE) app.disableHardwareAcceleration();
-configurePasswordStore(shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST }));
+const useKeyring = shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST });
+configurePasswordStore({ useKeyring, platform: process.platform, commandLine: app.commandLine });
 
 let mainWindow = null;
 let appView = null;
@@ -1723,9 +1724,7 @@ else {
     protocolRegistered = registerDeepLinkProtocol();
     captureStore = await CaptureStore.create(path.join(userDataPath, 'captures.json'), {
       maxItems: settings.clipboardHistoryLimit,
-      codec: await createCaptureProtectionCodec({
-        useKeyring: shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST }),
-      }),
+      codec: await createCaptureProtectionCodec({ useKeyring }),
     });
     registerIpc();
     createMainWindow();
