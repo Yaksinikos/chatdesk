@@ -1,6 +1,6 @@
 {
   "name": "chatdesk-linux",
-  "version": "0.6.1",
+  "version": "0.7.1",
   "description": "Unofficial ChatGPT desktop client for Linux with stable long-response streaming, isolated profiles, native interactions, diagnostics, and Linux integration.",
   "type": "module",
   "main": "build/main/index.js",

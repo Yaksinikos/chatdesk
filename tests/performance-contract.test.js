@@ -17,7 +17,7 @@ test('performance work is delayed and hidden profile windows can be released', (
 });
 
 test('release code is bundled with esbuild', () => {
-  assert.equal(packageJson.version, '0.6.1');
+  assert.equal(packageJson.version, '0.7.1');
   assert.equal(packageJson.main, 'build/main/index.js');
   assert.equal(packageJson.devDependencies.esbuild, '0.28.1');
   assert.match(packageJson.scripts['dist:linux'], /npm run bundle/);
