@@ -34,6 +34,7 @@ import { FileLogger, formatShellConsoleError, sanitizeUrlForLog } from './logger
 import { runHealthChecks } from './health-check.js';
 import { formatIssueReport } from './issue-report.js';
 import { classifyUrl } from './navigation-policy.js';
+import { readClipboardText, writeClipboardText as writeClipboardTextRaw } from './clipboard-utils.js';
 import { collectPerformanceReport, formatPerformanceReport } from './performance-monitor.js';
 import { resolveLanguage, stringsFor } from './locale.js';
 import { PROFILE_ICON_GLYPHS, ProfileStore, partitionForProfile } from './profile-store.js';
@@ -165,10 +166,8 @@ function activePartition() { return partitionForProfile(activeProfile()?.id ?? '
 
 function profileGlyph(profile) { return PROFILE_ICON_GLYPHS[profile?.icon] || '●'; }
 
-function readClipboardSource(source = 'clipboard') {
-  const type = source === 'selection' && process.platform === 'linux' ? 'selection' : 'clipboard';
-  try { return clipboard.readText(type).trim().slice(0, 20_000); }
-  catch (error) { console.warn(`[ChatDesk] Failed to read ${type}:`, error.message); return ''; }
+async function readClipboardSource(source = 'clipboard') {
+  return readClipboardText(source, { clipboardApi: clipboard, platform: process.platform });
 }
 
 function maybeStoreCapture(text, source = 'manual', profileId = activeProfile()?.id || '') {
@@ -304,12 +303,9 @@ function activeProfileLabel() {
   return `${PROFILE_ICON_GLYPHS[profile.icon] || '●'} ${profile.name}`;
 }
 
-function writeClipboardText(value) {
-  const text = String(value ?? '');
-  if (!text) throw new Error(tr()('clipboardFailed'));
+async function writeClipboardText(value) {
   try {
-    clipboard.writeText(text, 'clipboard');
-    return true;
+    return await writeClipboardTextRaw(value, { clipboardApi: clipboard });
   } catch (error) {
     console.error('[ChatDesk] Clipboard write failed:', error);
     throw new Error(tr()('clipboardFailed'));
@@ -333,13 +329,15 @@ async function applyPromptToSelection(promptId, selectedText = '', profileId = a
   const prompt = promptStore.get(promptId);
   if (!prompt) throw new Error('Prompt not found.');
   const profile = profileStore.get(profileId) || activeProfile();
+  const clipboard = selectedText || await readClipboardSource('clipboard');
+  const selection = selectedText || await readClipboardSource('selection');
   const text = expandPromptTemplate(prompt.template, {
-    clipboard: selectedText || readClipboardSource('clipboard'),
-    selection: selectedText || readClipboardSource('selection'),
+    clipboard,
+    selection,
     date: new Date().toLocaleDateString(),
     profile: profile?.name || '',
   });
-  writeClipboardText(text);
+  await writeClipboardText(text);
   maybeStoreCapture(text, 'prompt', profile?.id || '');
   openQuickCaptureWithText(text, profile?.id || '');
   return true;
@@ -787,8 +785,8 @@ function openProfileWindow(profileId, options = {}) {
 async function copyExpandedPrompt(promptId, { openCapture = false, profileId = activeProfile()?.id || '' } = {}) {
   const prompt = promptStore.get(promptId);
   if (!prompt) throw new Error('Prompt not found.');
-  const clipboardText = readClipboardSource('clipboard');
-  const selection = readClipboardSource('selection');
+  const clipboardText = await readClipboardSource('clipboard');
+  const selection = await readClipboardSource('selection');
   const profile = profileStore.get(profileId) || activeProfile();
   const text = expandPromptTemplate(prompt.template, {
     clipboard: clipboardText,
@@ -797,7 +795,7 @@ async function copyExpandedPrompt(promptId, { openCapture = false, profileId = a
     profile: profile?.name || '',
   });
   if (!text) throw new Error('The expanded prompt is empty.');
-  writeClipboardText(text);
+  await writeClipboardText(text);
   maybeStoreCapture(text, 'prompt', profile?.id || '');
   if (openCapture) {
     requestedQuickProfileId = profile?.id || '';
@@ -1474,18 +1472,19 @@ function registerIpc() {
   ipcMain.handle('downloads:clear-history', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return downloadManager.clearHistory(); });
   ipcMain.handle('download:action', (event, payload) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return downloadManager.action(payload?.id, payload?.action); });
   ipcMain.handle('diagnostics:get', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); const data = diagnosticsData(); return { ...data, text: formatDiagnostics(data) }; });
-  ipcMain.handle('diagnostics:copy', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return writeClipboardText(formatDiagnostics(diagnosticsData())); });
+  ipcMain.handle('diagnostics:copy', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); await writeClipboardText(formatDiagnostics(diagnosticsData())); return true; });
   ipcMain.handle('performance:get', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return performanceData(); });
-  ipcMain.handle('performance:copy', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); writeClipboardText(formatPerformanceReport(await performanceData())); return true; });
+  ipcMain.handle('performance:copy', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); await writeClipboardText(formatPerformanceReport(await performanceData())); return true; });
   ipcMain.handle('cache:get', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return cacheData(); });
   ipcMain.handle('cache:clear', async (event, kind) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return clearCacheKind(kind); });
   ipcMain.handle('focus:get', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return { enabled: focusMode }; });
   ipcMain.handle('focus:toggle', (event, enabled) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return setFocusMode(enabled === undefined ? !focusMode : enabled === true); });
-  ipcMain.handle('clipboard:test', (event) => {
+  ipcMain.handle('clipboard:test', async (event) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
     const sample = `ChatDesk clipboard test — ${new Date().toISOString()}`;
-    writeClipboardText(sample);
-    if (clipboard.readText('clipboard') !== sample) throw new Error(tr()('clipboardFailed'));
+    await writeClipboardText(sample);
+    const actual = await readClipboardText('clipboard', { clipboardApi: clipboard, platform: process.platform });
+    if (actual !== sample) throw new Error(tr()('clipboardFailed'));
     return true;
   });
   ipcMain.handle('diagnostics:open-logs', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); await shell.openPath(logDirectory); return true; });
@@ -1523,13 +1522,16 @@ function registerIpc() {
   ipcMain.handle('captures:list', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return { enabled: settings.clipboardHistoryEnabled, protection: captureStore.protection, items: captureStore.list() }; });
   ipcMain.handle('captures:remove', (event, id) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return captureStore.remove(id); });
   ipcMain.handle('captures:clear', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return captureStore.clear(); });
-  ipcMain.handle('captures:copy', (event, id) => {
+  ipcMain.handle('captures:copy', async (event, id) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
-    const item = captureStore.list().find((entry) => entry.id === id); if (!item) throw new Error('Capture not found.'); writeClipboardText(item.text); return true;
+    const item = captureStore.list().find((entry) => entry.id === id);
+    if (!item) throw new Error('Capture not found.');
+    await writeClipboardText(item.text);
+    return true;
   });
 
   ipcMain.handle('logs:list', async (event, options) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return listLogLines(options || {}); });
-  ipcMain.handle('logs:copy', async (event, options) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); writeClipboardText((await listLogLines(options || {})).join('\n')); return true; });
+  ipcMain.handle('logs:copy', async (event, options) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); await writeClipboardText((await listLogLines(options || {})).join('\n')); return true; });
   ipcMain.handle('logs:export', async (event, options) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
     const result = await dialog.showSaveDialog(mainWindow, { defaultPath: 'chatdesk-sanitized.log', filters: [{ name: 'Log file', extensions: ['log', 'txt'] }] });
@@ -1546,7 +1548,7 @@ function registerIpc() {
     const health = await runHealthChecks({ userDataPath, sandboxPath, shortcutStatus, protocolRegistered, profilePartition: activePartition() });
     return formatIssueReport({ diagnostics: diagnosticsData(), health, logs: await listLogLines({ limit: 120 }) });
   });
-  ipcMain.handle('issue:copy', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); const health = await runHealthChecks({ userDataPath, sandboxPath, shortcutStatus, protocolRegistered, profilePartition: activePartition() }); writeClipboardText(formatIssueReport({ diagnostics: diagnosticsData(), health, logs: await listLogLines({ limit: 120 }) })); return true; });
+  ipcMain.handle('issue:copy', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); const health = await runHealthChecks({ userDataPath, sandboxPath, shortcutStatus, protocolRegistered, profilePartition: activePartition() }); await writeClipboardText(formatIssueReport({ diagnostics: diagnosticsData(), health, logs: await listLogLines({ limit: 120 }) })); return true; });
   ipcMain.handle('issue:save', async (event) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
     const health = await runHealthChecks({ userDataPath, sandboxPath, shortcutStatus, protocolRegistered, profilePartition: activePartition() });
@@ -1560,7 +1562,7 @@ function registerIpc() {
   ipcMain.handle('share:list', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); return serializeShareQueue(); });
   ipcMain.handle('share:remove', (event, id) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); shareQueue.delete(id); return serializeShareQueue(); });
   ipcMain.handle('share:clear', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); shareQueue.clear(); return []; });
-  ipcMain.handle('share:copy-paths', (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); writeClipboardText(serializeShareQueue().map((item) => item.path).join('\n')); return true; });
+  ipcMain.handle('share:copy-paths', async (event) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); await writeClipboardText(serializeShareQueue().map((item) => item.path).join('\n')); return true; });
   ipcMain.handle('share:show-file', (event, id) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); const item = shareQueue.get(id); if (!item) return false; shell.showItemInFolder(item.path); return true; });
 
   ipcMain.handle('onboarding:complete', async (event, payload = {}) => {
@@ -1574,10 +1576,10 @@ function registerIpc() {
     return publicSettings();
   });
   ipcMain.handle('external:open', async (event, url) => { if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.'); const parsed = new URL(url); if (parsed.protocol !== 'https:') throw new Error('Only HTTPS URLs are allowed.'); await shell.openExternal(parsed.href); return true; });
-  ipcMain.handle('quick-chat:bootstrap', (event) => {
+  ipcMain.handle('quick-chat:bootstrap', async (event) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
-    const clipboardText = readClipboardSource('clipboard');
-    const selection = readClipboardSource('selection');
+    const clipboardText = await readClipboardSource('clipboard');
+    const selection = await readClipboardSource('selection');
     const profileState = profileStore.getState();
     return {
       language: resolvedLanguage(),
@@ -1591,16 +1593,17 @@ function registerIpc() {
       })),
     };
   });
-  ipcMain.handle('quick-chat:capture', (event, source) => {
+  ipcMain.handle('quick-chat:capture', async (event, source) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
-    return { source: source === 'selection' ? 'selection' : 'clipboard', text: readClipboardSource(source) };
+    const name = source === 'selection' ? 'selection' : 'clipboard';
+    return { source: name, text: await readClipboardSource(name) };
   });
   ipcMain.handle('quick-chat:submit', async (event, payload = {}) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender.');
     const normalized = String(payload.text ?? '').trim().slice(0, 20_000);
     if (!normalized) return { ok: false, message: 'Enter some text to capture.' };
     const profileId = profileStore.get(payload.profileId) ? payload.profileId : activeProfile()?.id;
-    writeClipboardText(normalized);
+    await writeClipboardText(normalized);
     maybeStoreCapture(normalized, payload.promptId ? 'prompt' : 'manual', profileId);
     quickChatWindow?.hide();
     requestedQuickProfileId = '';

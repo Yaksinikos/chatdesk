@@ -1,5 +1,6 @@
 import { clipboard, Menu, shell } from 'electron';
 import { classifyUrl } from './navigation-policy.js';
+import { readClipboardText, writeClipboardText } from './clipboard-utils.js';
 
 import { cleanContextText as cleanText, quoteText, codeBlockText, markdownText, cleanTrackingUrl } from './context-menu-utils.js';
 
@@ -13,12 +14,18 @@ function enabledEditFlag(params, name, fallback = true) {
   return params.editFlags && Object.hasOwn(params.editFlags, name) ? params.editFlags[name] === true : fallback;
 }
 
-function safeWrite(text, onToast) {
+async function safeWrite(text, onToast) {
   const value = cleanText(text);
   if (!value) return false;
-  clipboard.writeText(value);
-  onToast?.('Copied to clipboard.', 'success');
-  return true;
+  try {
+    await writeClipboardText(value, { clipboardApi: clipboard });
+    onToast?.('Copied to clipboard.', 'success');
+    return true;
+  } catch (error) {
+    console.error('[ChatDesk] Context menu clipboard write failed:', error);
+    onToast?.('Could not copy to the clipboard.', 'error');
+    return false;
+  }
 }
 
 function buildPromptSubmenu(prompts, selectedText, onApplyPrompt) {
@@ -60,8 +67,8 @@ export function installNativeContextMenu(contents, options = {}) {
         { role: 'copy', enabled: enabledEditFlag(params, 'canCopy', Boolean(selectedText)) },
         { role: 'paste', enabled: enabledEditFlag(params, 'canPaste') },
         { label: 'Paste as plain text', enabled: enabledEditFlag(params, 'canPaste'), click: () => contents.pasteAndMatchStyle() },
-        { label: 'Paste as quote', enabled: enabledEditFlag(params, 'canPaste'), click: () => void contents.insertText(quoteText(clipboard.readText())) },
-        { label: 'Paste as code block', enabled: enabledEditFlag(params, 'canPaste'), click: () => void contents.insertText(codeBlockText(clipboard.readText())) },
+        { label: 'Paste as quote', enabled: enabledEditFlag(params, 'canPaste'), click: () => void (async () => { const text = await readClipboardText('clipboard', { clipboardApi: clipboard, platform: process.platform }); if (text) contents.insertText(quoteText(text)); })() },
+        { label: 'Paste as code block', enabled: enabledEditFlag(params, 'canPaste'), click: () => void (async () => { const text = await readClipboardText('clipboard', { clipboardApi: clipboard, platform: process.platform }); if (text) contents.insertText(codeBlockText(text)); })() },
         { role: 'delete', enabled: enabledEditFlag(params, 'canDelete') },
         { type: 'separator' },
         { role: 'selectAll', enabled: enabledEditFlag(params, 'canSelectAll') },
@@ -69,10 +76,10 @@ export function installNativeContextMenu(contents, options = {}) {
     } else if (selectedText) {
       template.push(
         { role: 'copy' },
-        { label: 'Copy as plain text', click: () => safeWrite(selectedText, options.onToast) },
-        { label: 'Copy as Markdown', click: () => safeWrite(markdownText(selectedText, params), options.onToast) },
-        { label: 'Copy as quote', click: () => safeWrite(quoteText(selectedText), options.onToast) },
-        { label: 'Copy as code block', click: () => safeWrite(codeBlockText(selectedText), options.onToast) },
+        { label: 'Copy as plain text', click: () => void safeWrite(selectedText, options.onToast) },
+        { label: 'Copy as Markdown', click: () => void safeWrite(markdownText(selectedText, params), options.onToast) },
+        { label: 'Copy as quote', click: () => void safeWrite(quoteText(selectedText), options.onToast) },
+        { label: 'Copy as code block', click: () => void safeWrite(codeBlockText(selectedText), options.onToast) },
       );
       separator(template);
       template.push(
@@ -112,9 +119,9 @@ export function installNativeContextMenu(contents, options = {}) {
             click: () => options.onOpenProfileWindow?.(profile.id, params.linkURL),
           })),
         },
-        { label: 'Copy link address', click: () => safeWrite(params.linkURL, options.onToast) },
-        { label: 'Copy clean link', click: () => safeWrite(cleanTrackingUrl(params.linkURL), options.onToast) },
-        { label: 'Copy link text', enabled: Boolean(params.linkText), click: () => safeWrite(params.linkText, options.onToast) },
+        { label: 'Copy link address', click: () => void safeWrite(params.linkURL, options.onToast) },
+        { label: 'Copy clean link', click: () => void safeWrite(cleanTrackingUrl(params.linkURL), options.onToast) },
+        { label: 'Copy link text', enabled: Boolean(params.linkText), click: () => void safeWrite(params.linkText, options.onToast) },
       );
     }
 
@@ -122,7 +129,7 @@ export function installNativeContextMenu(contents, options = {}) {
       separator(template);
       template.push(
         { label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) },
-        { label: 'Copy image address', click: () => safeWrite(params.srcURL, options.onToast) },
+        { label: 'Copy image address', click: () => void safeWrite(params.srcURL, options.onToast) },
         { label: 'Save image as…', click: () => contents.downloadURL(params.srcURL) },
         { label: 'Open image in browser', click: () => void shell.openExternal(params.srcURL) },
       );

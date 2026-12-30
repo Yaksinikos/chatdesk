@@ -28,9 +28,10 @@ test('renderer invoke channels are present in both preload and main', () => {
 });
 
 test('clipboard access stays in the main process, not local renderers', () => {
+  const clipboardUtils = fs.readFileSync(new URL('../src/main/clipboard-utils.js', import.meta.url), 'utf8');
   assert.doesNotMatch(renderer, /navigator\.clipboard/);
   assert.doesNotMatch(quickRenderer, /navigator\.clipboard/);
-  assert.match(main, /clipboard\.writeText/);
+  assert.match(`${main}\n${clipboardUtils}`, /clipboardApi\.(selection\.)?writeText|clipboard\.writeText/);
 });
 
 
