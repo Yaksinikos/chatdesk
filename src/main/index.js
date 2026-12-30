@@ -736,6 +736,7 @@ function createAppView() {
     else if (input.key === 'Escape' && focusMode) { event.preventDefault(); setFocusMode(false); }
   });
   mainWindow.contentView.addChildView(appView);
+  activityWindow?.bringToFront();
   layoutAppView();
   applyWebSettings();
   downloadManager?.attachSession(appView.webContents.session, profile?.name || 'Personal');

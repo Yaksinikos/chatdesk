@@ -1,4 +1,5 @@
-import { BrowserWindow, screen } from 'electron';
+import { WebContentsView } from 'electron';
+import { computeActivityBounds, ACTIVITY_WIDTH } from './activity-bounds.js';
 import { activityWindowHeight, isTerminalDownload, shouldShowActivity } from './activity-state.js';
 
 const COMPLETED_LIFETIME_MS = 6500;
@@ -17,7 +18,7 @@ export class ActivityWindow {
     this.getDark = getDark;
     this.getLanguage = getLanguage;
     this.getProfile = getProfile;
-    this.window = null;
+    this.view = null;
     this.downloads = new Map();
     this.connection = null;
     this.toast = null;
@@ -30,7 +31,7 @@ export class ActivityWindow {
   }
 
   isSender(sender) {
-    return Boolean(this.window && !this.window.isDestroyed() && sender === this.window.webContents);
+    return Boolean(this.view && !this.view.webContents.isDestroyed() && sender === this.view.webContents);
   }
 
   #settings() {
@@ -41,28 +42,10 @@ export class ActivityWindow {
     return !this.safeMode && this.#settings().activityPopups !== false;
   }
 
-  #ensureWindow() {
-    if (this.window && !this.window.isDestroyed()) return this.window;
+  #ensureView() {
+    if (this.view && !this.view.webContents.isDestroyed()) return this.view;
     if (!this.parent || this.parent.isDestroyed()) return null;
-    this.window = new BrowserWindow({
-      parent: this.parent,
-      width: 410,
-      height: 120,
-      minWidth: 360,
-      maxWidth: 460,
-      show: false,
-      frame: false,
-      transparent: true,
-      backgroundColor: '#00000000',
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      focusable: true,
-      hasShadow: false,
-      icon: this.iconPath,
+    const view = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
@@ -71,21 +54,27 @@ export class ActivityWindow {
         preload: this.preloadPath,
       },
     });
-    this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    this.window.webContents.on('will-navigate', (event) => event.preventDefault());
-    this.window.webContents.on('preload-error', (_event, preloadPath, error) => {
+    this.view = view;
+    view.setBackgroundColor('#00000000');
+    view.setVisible(false);
+    this.parent.contentView.addChildView(view);
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    view.webContents.on('will-navigate', (event) => event.preventDefault());
+    view.webContents.on('preload-error', (_event, preloadPath, error) => {
       console.error(`[ChatDesk] Activity preload failed: ${preloadPath}`, error);
     });
-    this.window.webContents.once('did-finish-load', () => {
+    view.webContents.once('did-finish-load', () => {
+      if (this.view !== view) return;
       this.loaded = true;
       this.#pushState();
     });
-    this.window.on('closed', () => {
-      this.window = null;
+    view.webContents.on('destroyed', () => {
+      if (this.view !== view) return;
+      this.view = null;
       this.loaded = false;
     });
-    void this.window.loadFile(this.htmlPath);
-    return this.window;
+    void view.webContents.loadFile(this.htmlPath);
+    return view;
   }
 
   #visibleDownloads() {
@@ -128,18 +117,20 @@ export class ActivityWindow {
       this.hide();
       return;
     }
-    const target = this.#ensureWindow();
-    if (!target) return;
+    const view = this.#ensureView();
+    if (!view) return;
     const height = activityWindowHeight({
       downloadCount: payload.downloads.length,
       hasConnection: Boolean(payload.connection),
       hasToast: Boolean(payload.toast),
     });
-    const bounds = target.getBounds();
-    if (bounds.height !== height) target.setSize(bounds.width, height, false);
+    const bounds = view.getBounds();
+    if (bounds.height !== height || bounds.width !== ACTIVITY_WIDTH) {
+      view.setBounds({ ...bounds, width: ACTIVITY_WIDTH, height });
+    }
     this.reposition();
-    if (this.loaded) target.webContents.send('activity:state', payload);
-    if (!target.isVisible()) target.showInactive();
+    if (this.loaded) view.webContents.send('activity:state', payload);
+    view.setVisible(true);
   }
 
   updateSettings() {
@@ -227,21 +218,21 @@ export class ActivityWindow {
     this.#pushState();
   }
 
+  bringToFront() {
+    if (!this.view || !this.parent || this.parent.isDestroyed()) return;
+    this.parent.contentView.removeChildView(this.view);
+    this.parent.contentView.addChildView(this.view);
+  }
+
   reposition() {
-    if (!this.window || this.window.isDestroyed() || !this.parent || this.parent.isDestroyed()) return;
-    const parentBounds = this.parent.getBounds();
-    const workArea = screen.getDisplayMatching(parentBounds).workArea;
-    const { width, height } = this.window.getBounds();
-    const margin = 18;
-    const desiredX = parentBounds.x + parentBounds.width - width - margin;
-    const desiredY = parentBounds.y + parentBounds.height - height - margin;
-    const x = Math.max(workArea.x + margin, Math.min(desiredX, workArea.x + workArea.width - width - margin));
-    const y = Math.max(workArea.y + margin, Math.min(desiredY, workArea.y + workArea.height - height - margin));
-    this.window.setPosition(Math.round(x), Math.round(y), false);
+    if (!this.view || this.view.webContents.isDestroyed() || !this.parent || this.parent.isDestroyed()) return;
+    const { width, height } = this.view.getBounds();
+    const { width: parentWidth, height: parentHeight } = this.parent.getContentSize();
+    this.view.setBounds(computeActivityBounds({ parentWidth, parentHeight, width, height }));
   }
 
   hide() {
-    if (this.window && !this.window.isDestroyed()) this.window.hide();
+    if (this.view && !this.view.webContents.isDestroyed()) this.view.setVisible(false);
   }
 
   destroy() {
@@ -250,7 +241,11 @@ export class ActivityWindow {
     clearTimeout(this.toastTimer);
     for (const timer of this.downloadTimers.values()) clearTimeout(timer);
     this.downloadTimers.clear();
-    if (this.window && !this.window.isDestroyed()) this.window.destroy();
-    this.window = null;
+    if (!this.view) return;
+    const view = this.view;
+    this.view = null;
+    this.loaded = false;
+    try { if (!this.parent?.isDestroyed()) this.parent.contentView.removeChildView(view); } catch {}
+    try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch {}
   }
 }
