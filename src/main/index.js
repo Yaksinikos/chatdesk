@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActivityWindow } from './activity-window.js';
 import { configurePasswordStore, createCaptureProtectionCodec, shouldUseKeyring } from './capture-protection.js';
+import { configureWaylandColorManagement } from './wayland-compat.js';
 import { CaptureStore } from './capture-store.js';
 import { installNativeContextMenu } from './context-menu.js';
 import { collectSharedFiles, findDeepLink, parseDeepLink } from './deep-link.js';
@@ -104,6 +105,7 @@ let settings = SAFE_MODE
 if (!settings.hardwareAcceleration || SAFE_MODE) app.disableHardwareAcceleration();
 const useKeyring = shouldUseKeyring(settings, { safeMode: SAFE_MODE, uiSmokeTest: UI_SMOKE_TEST });
 configurePasswordStore({ useKeyring, platform: process.platform, commandLine: app.commandLine });
+configureWaylandColorManagement(app.commandLine, { platform: process.platform });
 
 let mainWindow = null;
 let appView = null;
